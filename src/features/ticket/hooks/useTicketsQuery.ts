@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tansta
 import { toast } from "react-hot-toast";
 
 import { apiClient } from "../../../api/apiClient";
-import { PaginatedTicketsResponse, Ticket, TicketListParams } from "../type";
+import { Ticket, TicketListParams, TicketListResponse } from "../type";
 
 export const ticketKeys = {
   all: ["tickets"] as const,
@@ -11,13 +11,18 @@ export const ticketKeys = {
   detail: (id: string) => [...ticketKeys.all, "detail", id] as const,
 };
 
-export function useTicketsQuery({page, pageSize}: TicketListParams) {
-  return useQuery<PaginatedTicketsResponse>({
-    queryKey: ticketKeys.list({ page, pageSize }),
+export function useTicketsQuery({ page, pageSize, search, status }: TicketListParams) {
+  return useQuery<TicketListResponse>({
+    queryKey: ticketKeys.list({ page, pageSize, search, status }),
     queryFn: async () => {
-      const response = await apiClient.get(
-        `ticket?page=${page}&pageSize=${pageSize}`
-      );
+      const response = await apiClient.get("ticket", {
+        params: {
+          page,
+          pageSize,
+          search: search || undefined,
+          status: status === 'All' ? undefined : status
+        }
+      });
       return response.data;
     },
     placeholderData: keepPreviousData, //to keep the previous data while fetching new data for the next page
@@ -52,10 +57,6 @@ export function useAddTicketMutation() {
             return [createdTicket, ...old];
           });
       }
-      console.log(
-    'ALL KEYS IN CACHE:',
-    queryClient.getQueryCache().getAll().map((q) => q.queryKey)
-  );
       toast.success("Ticket created successfully!");
     },
     onError: () => {
@@ -150,14 +151,54 @@ export function useUpdateTicketStatusMutation() {
       return newStatus;
     },
     onSuccess: (newStatus, { ticketId }) => {
-      // Sync list cache
-      queryClient.setQueryData<Ticket[]>(ticketKeys.all, (old = []) =>
-        old.map((t) => (t.id === ticketId ? { ...t, status: newStatus } : t))
+      const statusCountKeyMap: Record<string, string> = {
+        open: "openTicketCount",
+        inProgress: "inProgressTicketCount",
+        resolved: "resolvedTicketCount",
+        closed: "closedTicketCount",
+      };
+
+      // 1. Updates Dashboard cache ({ tickets: { items: [] }, ticketStatusCounts })
+      queryClient.setQueriesData<any>(
+        { queryKey: ticketKeys.all },
+        (old: any) => {
+          if (!old?.tickets || !Array.isArray(old.tickets.items)) return old;
+
+          const targetTicket = old.tickets.items.find((t: Ticket) => t.id === ticketId);
+          const oldStatus = targetTicket?.status;
+
+          let updatedCounts = old.ticketStatusCounts;
+          if (updatedCounts && oldStatus && oldStatus !== newStatus) {
+            const oldKey = statusCountKeyMap[oldStatus];
+            const newKey = statusCountKeyMap[newStatus];
+
+            if (oldKey && newKey) {
+              updatedCounts = {
+                ...updatedCounts,
+                [oldKey]: Math.max(0, (updatedCounts[oldKey] ?? 0) - 1),
+                [newKey]: (updatedCounts[newKey] ?? 0) + 1,
+              };
+            }
+          }
+
+          return {
+            ...old,
+            ticketStatusCounts: updatedCounts,
+            tickets: {
+              ...old.tickets,
+              items: old.tickets.items.map((t: Ticket) =>
+                t.id === ticketId ? { ...t, status: newStatus } : t
+              ),
+            },
+          };
+        }
       );
-      // Sync detail cache
-      queryClient.setQueryData<Ticket>(ticketKeys.detail(ticketId), (old) =>
-        old ? { ...old, status: newStatus } : old
-      );
+
+      // 2. Updates Edit / Detail page cache (kept intact so Edit continues working)
+      queryClient.setQueryData<Ticket>(ticketKeys.detail(ticketId), (old) => {
+        return old ? { ...old, status: newStatus } : old;
+      });
+
       toast.success("Status updated successfully!");
     },
     onError: () => {

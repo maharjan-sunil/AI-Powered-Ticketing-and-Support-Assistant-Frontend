@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import TicketSearch, {
@@ -9,9 +9,20 @@ import { DisplayTicket, StatCardProps } from '../type';
 
 import { useTicketsQuery, useDeleteTicketMutation } from '../hooks/useTicketsQuery';
 import Pagination from '../../../components/layout/PaginationLayout';
+import TicketStatus from '../components/TicketStatus';
 
 
 export default function DashboardView() {
+
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+        setDebouncedQuery(query);
+    }, 400);
+
+    return () => clearTimeout(timer);
+}, [query]);
 
   const navigate = useNavigate();
 
@@ -19,7 +30,7 @@ export default function DashboardView() {
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
-  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('All');
 
   // 2. Pass dynamic `page` and destructure `data` + `isPlaceholderData`
@@ -28,40 +39,44 @@ export default function DashboardView() {
     isPending,
     isPlaceholderData,
     error,
-  } = useTicketsQuery({ page, pageSize });
+  } = useTicketsQuery({ page, pageSize, search: debouncedQuery, status });
 
-  const tickets = data?.items ?? [];
-  const totalPages = data?.totalPages ?? 1;
-  const totalCount = data?.totalCount ?? 0;
+  const tickets = data?.tickets.items ?? [];
+  const totalPages = data?.tickets.totalPages ?? 1;
+  const totalCount = data?.tickets.totalCount ?? 0;
 
-  // 3. Reset to page 1 when filters change
-  // const handleStatusChange = (newStatus: StatusFilter) => {
-  //   setStatus(newStatus);
-  //   setPage(1);
-  // };
+  //3. Reset to page 1 when filters change
+  const handleStatusChange = (newStatus: StatusFilter) => {
+    setStatus(newStatus);
+    setPage(1);
+  };
 
-  // const handleQueryChange = (newQuery: string) => {
-  //   setQuery(newQuery);
-  //   setPage(1);
-  // };
+  const handleQueryChange = (newQuery: string) => {
+    setQuery(newQuery);
+    setPage(1);
+  };
 
   // const formInputRef = useRef<HTMLInputElement | null>(null);
 
   const deleteTicketMutation = useDeleteTicketMutation();
   const ticketStats = useMemo(
     () => ({
-      total: tickets.length,
-      open: tickets.filter((t) => t.status === 'Open').length,
-      resolved: tickets.filter((t) => t.status === 'Resolved').length,
+      total: data?.ticketStatusCounts.totalTicketCount,
+      open: data?.ticketStatusCounts.openTicketCount,
+      inProgress: data?.ticketStatusCounts.inProgressTicketCount,
+      resolved: data?.ticketStatusCounts.resolvedTicketCount,
+      closed: data?.ticketStatusCounts.closedTicketCount,
     }),
     [tickets]
   );
 
   const ticketCounts = useMemo(
     () => ({
-      All: tickets.length,
-      Open: tickets.filter((t) => t.status === 'Open').length,
-      Resolved: tickets.filter((t) => t.status === 'Resolved').length,
+      All: data?.ticketStatusCounts.totalTicketCount ?? 0,
+      Open: data?.ticketStatusCounts.openTicketCount ?? 0,
+      InProgress: data?.ticketStatusCounts.inProgressTicketCount ?? 0,
+      Resolved: data?.ticketStatusCounts.resolvedTicketCount ?? 0,
+      Closed: data?.ticketStatusCounts.closedTicketCount ?? 0,
     }),
     [tickets]
   );
@@ -144,7 +159,7 @@ export default function DashboardView() {
         </p>
       </header> */}
 
-      <TicketForm></TicketForm>
+      <TicketForm />
 
 
       {/* Search and status filters */}
@@ -153,9 +168,9 @@ export default function DashboardView() {
         <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm lg:col-span-5">
           <TicketSearch
             query={query}
-            onQueryChange={setQuery}
+            onQueryChange={handleQueryChange}
             status={status}
-            onStatusChange={setStatus}
+            onStatusChange={handleStatusChange}
             counts={ticketCounts}
           />
         </div>
@@ -164,7 +179,7 @@ export default function DashboardView() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-7">
           <StatCard
             title="Total Tickets"
-            count={ticketStats.total}
+            count={ticketStats.total ?? 0}
             icon="▤"
             iconStyle="bg-blue-100 text-blue-600"
             cardStyle="border-blue-100"
@@ -172,15 +187,31 @@ export default function DashboardView() {
 
           <StatCard
             title="Open Tickets"
-            count={ticketStats.open}
+            count={ticketStats.open ?? 0}
             icon="▰"
             iconStyle="bg-emerald-100 text-emerald-600"
             cardStyle="border-emerald-100"
           />
 
           <StatCard
+            title="In Progress"
+            count={ticketStats.inProgress ?? 0}
+            icon="◔" // Other clean text icon options: "↻", "◷", "⏳"
+            iconStyle="bg-emerald-100 text-emerald-600"
+            cardStyle="border-emerald-100"
+          />
+
+          <StatCard
+            title="Closed"
+            count={ticketStats.closed ?? 0}
+            icon="✕" // Other clean text icon options: "⊘", "■", "🔒"
+            iconStyle="bg-emerald-100 text-emerald-600"
+            cardStyle="border-emerald-100"
+          />
+
+          <StatCard
             title="Resolved Tickets"
-            count={ticketStats.resolved}
+            count={ticketStats.resolved ?? 0}
             icon="✓"
             iconStyle="bg-violet-100 text-violet-600"
             cardStyle="border-violet-100"
@@ -245,16 +276,6 @@ export default function DashboardView() {
                       ? 'bg-emerald-100 text-emerald-700'
                       : 'bg-amber-100 text-amber-700';
 
-                const normalizedStatus =
-                  (item.status ?? 'Open').toLowerCase();
-
-                const statusStyle =
-                  normalizedStatus === 'resolved'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : normalizedStatus === 'inprogress' ||
-                      normalizedStatus === 'in progress'
-                      ? 'bg-violet-100 text-violet-700'
-                      : 'bg-blue-100 text-blue-700';
 
                 const createdAt = item.createdAt ?? item.createdDate;
 
@@ -267,8 +288,8 @@ export default function DashboardView() {
                       #{item.ticketNumber}
                     </td>
 
-                    <td className="px-3 py-4 font-medium text-slate-800">
-                      {item.description ?? 'Untitled ticket'}
+                    <td className="truncate px-3 py-4 font-medium text-slate-800">
+                      {item.description?.slice(0,80) ?? 'Untitled ticket'}
                     </td>
 
                     <td className="px-3 py-4 text-slate-600">
@@ -290,11 +311,7 @@ export default function DashboardView() {
                     </td>
 
                     <td className="px-3 py-4">
-                      <span
-                        className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusStyle}`}
-                      >
-                        {item.status ?? 'Open'}
-                      </span>
+                      <TicketStatus ticket={item} id={String(item.id)} />
                     </td>
 
                     <td className="whitespace-nowrap px-3 py-4 text-slate-500">
@@ -347,11 +364,11 @@ export default function DashboardView() {
           )}
         </div>
         <Pagination
-          page={data?.page ?? page}
+          page={data?.tickets.page ?? page}
           totalPages={totalPages}
           totalCount={totalCount}
-          hasPrevious={Boolean(data?.hasPrevious)}
-          hasNext={Boolean(data?.hasNext)}
+          hasPrevious={Boolean(data?.tickets.hasPrevious)}
+          hasNext={Boolean(data?.tickets.hasNext)}
           isPlaceholderData={isPlaceholderData}
           itemLabel="tickets"
           onPageChange={setPage}
