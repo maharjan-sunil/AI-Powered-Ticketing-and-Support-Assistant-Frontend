@@ -1,6 +1,10 @@
+import { StatusFilter } from './components/TicketSearch';
+
 export interface TicketListParams {
   page: number;
   pageSize: number;
+  search: string | undefined;
+  status: StatusFilter;
 }
 
 export interface PaginatedTicketsResponse {
@@ -13,6 +17,20 @@ export interface PaginatedTicketsResponse {
   hasPrevious: boolean;
 }
 
+export interface TicketListResponse {
+  tickets: PaginatedTicketsResponse;
+  ticketStatusCounts: TicketStatusCount;
+}
+
+export interface TicketStatusCount{
+  totalTicketCount: number;
+  openTicketCount: number;
+  inProgressTicketCount: number;
+  resolvedTicketCount: number;
+  closedTicketCount: number;
+}
+
+//check if we can remove one of the below interfaces, as they seem to be similar
 export interface Ticket {
   id: string;
   ticketNumber?: string

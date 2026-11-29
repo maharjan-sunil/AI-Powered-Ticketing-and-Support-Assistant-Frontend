@@ -1,9 +1,9 @@
 
 import { useEffect, useRef } from 'react';
 
-export type StatusFilter = 'All' | 'Open' | 'Resolved';
+export type StatusFilter = 'All' | 'Open' | 'InProgress' | 'Resolved' | 'Closed';
 
-const FILTERS: StatusFilter[] = ['All', 'Open', 'Resolved'];
+const FILTERS: StatusFilter[] = ['All', 'Open', 'InProgress', 'Resolved', 'Closed'];
 
 type TicketSearchProps = {
   query: string;
@@ -60,7 +60,7 @@ export default function TicketSearch({
           type="search"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search by title, ticket ID, user or keyword..."
+          placeholder="Search by ticket message"
           aria-label="Search tickets"
           className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-20 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 [&::-webkit-search-cancel-button]:hidden"
         />
